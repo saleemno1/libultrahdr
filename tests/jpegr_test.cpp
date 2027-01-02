@@ -1888,16 +1888,26 @@ TEST(JpegRTest, IntentResolutionMismatchIsRejected) {
   uhdr_gainmap_metadata_ext_t metadata(kJpegrVersion);
   std::unique_ptr<uhdr_raw_image_ext_t> gainmap;
 
-  // gainmap generation samples the hdr intent at coordinates derived from the sdr intent
-  make_p010(&hdr_intent, &hdr_y, &hdr_uv, kSmallW, kSmallH);
-  make_420(&sdr_intent, &sdr_y, &sdr_u, &sdr_v, kBigW, kBigH);
-  EXPECT_EQ(uHdrLib.generateGainMap(&sdr_intent, &hdr_intent, &metadata, gainmap).error_code,
-            UHDR_CODEC_INVALID_PARAM);
+  // a mismatch in either dimension alone is enough to sample or write out of bounds
+  struct Dimensions {
+    unsigned w, h;
+  };
+  constexpr Dimensions kMismatched[] = {{kSmallW, kBigH}, {kBigW, kSmallH}, {kSmallW, kSmallH}};
 
-  // tone mapping writes the sdr intent at coordinates derived from the hdr intent
-  make_p010(&hdr_intent, &hdr_y, &hdr_uv, kBigW, kBigH);
-  make_420(&sdr_intent, &sdr_y, &sdr_u, &sdr_v, kSmallW, kSmallH);
-  EXPECT_EQ(uHdrLib.toneMap(&hdr_intent, &sdr_intent).error_code, UHDR_CODEC_INVALID_PARAM);
+  for (const auto& dim : kMismatched) {
+    SCOPED_TRACE(testing::Message() << "mismatched intent " << dim.w << "x" << dim.h);
+
+    // gainmap generation samples the hdr intent at coordinates derived from the sdr intent
+    make_p010(&hdr_intent, &hdr_y, &hdr_uv, dim.w, dim.h);
+    make_420(&sdr_intent, &sdr_y, &sdr_u, &sdr_v, kBigW, kBigH);
+    EXPECT_EQ(uHdrLib.generateGainMap(&sdr_intent, &hdr_intent, &metadata, gainmap).error_code,
+              UHDR_CODEC_INVALID_PARAM);
+
+    // tone mapping writes the sdr intent at coordinates derived from the hdr intent
+    make_p010(&hdr_intent, &hdr_y, &hdr_uv, kBigW, kBigH);
+    make_420(&sdr_intent, &sdr_y, &sdr_u, &sdr_v, dim.w, dim.h);
+    EXPECT_EQ(uHdrLib.toneMap(&hdr_intent, &sdr_intent).error_code, UHDR_CODEC_INVALID_PARAM);
+  }
 
   // matching resolutions are accepted
   make_p010(&hdr_intent, &hdr_y, &hdr_uv, kBigW, kBigH);
